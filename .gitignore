@@ -25,3 +25,4 @@ Thumbs.db
 # Logs & temporary files
 *.log
 .pytest_cache/
+*.spec

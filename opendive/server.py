@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import tempfile
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -16,10 +18,22 @@ from pydantic import BaseModel
 
 from .agent import OpenDiveAgent
 from .config import OpenDiveConfig
+from .hotkeys import GlobalHotkeyMonitor, bind_agent_stop
 from .models import AnnotationSpec
-from .providers import list_ollama_models
+from .providers import list_ollama_models, plan_next_step
+from .storage import load_saved_settings, save_settings
 
-STATIC_DIR = Path(__file__).parent / "static"
+
+def _resolve_static_dir() -> Path:
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidate = Path(meipass) / "opendive" / "static"
+        if candidate.exists():
+            return candidate
+    return Path(__file__).parent / "static"
+
+
+STATIC_DIR = _resolve_static_dir()
 
 # Optional offline local speech-to-text
 try:
@@ -80,24 +94,36 @@ class SandboxEventPayload(BaseModel):
     dy: int = 0
 
 
-def create_app(config: OpenDiveConfig | None = None) -> FastAPI:
-    cfg = config or OpenDiveConfig()
+def create_app(config: OpenDiveConfig | None = None, persist_settings: bool = True) -> FastAPI:
+    if config is not None:
+        cfg = config
+    else:
+        saved = load_saved_settings()
+        cfg = OpenDiveConfig(**saved) if saved else OpenDiveConfig()
+
     agent = OpenDiveAgent(cfg)
     hub = ConnectionHub()
     agent.set_broadcaster(hub.broadcast)
     whisper_model_cache: dict[str, Any] = {"instance": None}
+    hotkey_monitor = GlobalHotkeyMonitor()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        loop = asyncio.get_running_loop()
+        stop_cb = bind_agent_stop(loop, lambda: agent.emergency_stop("Global double-Esc kill switch"))
+        hotkey_monitor._on_stop = stop_cb
+        hotkey_monitor.start(agent.config.hotkey)
         await agent.start_stream()
         try:
             yield
         finally:
+            hotkey_monitor.stop()
             await agent.stop_stream()
 
     app = FastAPI(title="OpenDive", version="0.1.0", lifespan=lifespan)
     app.state.agent = agent
     app.state.hub = hub
+    app.state.hotkey_monitor = hotkey_monitor
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -114,6 +140,7 @@ def create_app(config: OpenDiveConfig | None = None) -> FastAPI:
             "version": "0.1.0",
             "os_capture_available": agent.screen.os_capture_available(),
             "whisper_available": WhisperModel is not None,
+            "global_hotkey_active": hotkey_monitor.active,
             "state": agent.state,
         }
 
@@ -124,6 +151,7 @@ def create_app(config: OpenDiveConfig | None = None) -> FastAPI:
             "telemetry": agent.telemetry().model_dump(),
             "os_capture_available": agent.screen.os_capture_available(),
             "whisper_available": WhisperModel is not None,
+            "global_hotkey_active": hotkey_monitor.active,
         }
 
     @app.post("/api/config")
@@ -140,6 +168,8 @@ def create_app(config: OpenDiveConfig | None = None) -> FastAPI:
         updated = OpenDiveConfig(**current)
         agent.config = updated
         agent.screen.mode = updated.capture_mode
+        if persist_settings:
+            save_settings(updated)
         await hub.broadcast({"type": "config", "data": updated.public_dict()})
         await hub.broadcast({"type": "telemetry", "data": agent.telemetry().model_dump()})
         return {"config": updated.public_dict(), "telemetry": agent.telemetry().model_dump()}
@@ -149,6 +179,68 @@ def create_app(config: OpenDiveConfig | None = None) -> FastAPI:
         target = base_url or agent.config.base_url or "http://localhost:11434"
         models = await asyncio.to_thread(list_ollama_models, target)
         return {"reachable": len(models) > 0, "base_url": target, "models": models}
+
+    @app.post("/api/providers/test")
+    async def test_provider() -> dict[str, Any]:
+        """Verify live connectivity to the currently configured vision provider."""
+        t0 = time.perf_counter()
+        try:
+            if agent.config.provider == "demo":
+                return {
+                    "ok": True,
+                    "provider": "demo",
+                    "model": "builtin-sandbox-v1",
+                    "latency_ms": 1,
+                    "message": "Built-in Demo Sandbox is ready (no API key needed).",
+                }
+            if agent.config.provider == "ollama":
+                models = await asyncio.to_thread(list_ollama_models, agent.config.base_url, 3.0)
+                latency_ms = int((time.perf_counter() - t0) * 1000)
+                if not models:
+                    return {
+                        "ok": False,
+                        "provider": "ollama",
+                        "latency_ms": latency_ms,
+                        "message": f"No Ollama server reached at {agent.config.base_url}. Run `ollama serve` first.",
+                    }
+                has_model = any(agent.config.model in m for m in models)
+                return {
+                    "ok": True,
+                    "provider": "ollama",
+                    "model": agent.config.model,
+                    "latency_ms": latency_ms,
+                    "message": (
+                        f"Connected ({len(models)} models found)."
+                        if has_model
+                        else f"Connected, but `{agent.config.model}` not pulled yet. Found: {', '.join(models[:3])}"
+                    ),
+                }
+            # For cloud/OpenAI-compat providers, run a tiny live frame ping
+            jpeg, _, _, _, _ = await asyncio.to_thread(agent.screen.capture_jpeg, 50, 512)
+            resp = await plan_next_step(
+                config=agent.config,
+                image_bytes=jpeg,
+                sandbox=agent.screen.sandbox,
+                goal="Reply with done=true and say='ok' to confirm vision connectivity.",
+                step=1,
+                history=[],
+                steering=[],
+            )
+            return {
+                "ok": True,
+                "provider": agent.config.provider,
+                "model": agent.config.model,
+                "latency_ms": resp.latency_ms,
+                "message": f"Connected! Response latency: {resp.latency_ms} ms.",
+            }
+        except Exception as exc:
+            latency_ms = int((time.perf_counter() - t0) * 1000)
+            return {
+                "ok": False,
+                "provider": agent.config.provider,
+                "latency_ms": latency_ms,
+                "message": str(exc)[:220],
+            }
 
     @app.post("/api/goal")
     async def post_goal(payload: GoalPayload) -> dict[str, Any]:

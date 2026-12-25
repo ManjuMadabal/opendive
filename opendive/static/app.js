@@ -68,6 +68,8 @@
   const cfgAnnotations = $("cfg-annotations");
   const cfgInstructions = $("cfg-instructions");
   const settingsSavedMsg = $("settings-saved-msg");
+  const btnTestProvider = $("btn-test-provider");
+  const providerTestResult = $("provider-test-result");
   const ollamaRow = $("ollama-row");
   const btnDetectOllama = $("btn-detect-ollama");
   const ollamaStatus = $("ollama-status");
@@ -577,6 +579,22 @@
     settingsSavedMsg.textContent = "Saved ✓";
     setTimeout(() => { settingsSavedMsg.textContent = ""; }, 2500);
   });
+
+  if (btnTestProvider) {
+    btnTestProvider.addEventListener("click", async () => {
+      providerTestResult.textContent = "Testing connection…";
+      providerTestResult.style.color = "#94a3b8";
+      try {
+        const resp = await fetch("/api/providers/test", { method: "POST" });
+        const data = await resp.json();
+        providerTestResult.textContent = data.ok ? `✓ ${data.message}` : `✕ ${data.message}`;
+        providerTestResult.style.color = data.ok ? "#34d399" : "#f87171";
+      } catch (err) {
+        providerTestResult.textContent = `✕ Failed: ${err}`;
+        providerTestResult.style.color = "#f87171";
+      }
+    });
+  }
 
   // ── Top Bar Controls ──────────────────────────────────────────────
   async function setCaptureMode(mode) {

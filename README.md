@@ -23,10 +23,29 @@ Use it at **\$0/month** with local open-weight vision models (**Ollama**: `qwen2
 
 ## Quick Start
 
-### 1. Run Immediately (Sandbox Demo Mode — \$0, No API Key Required)
+### One-Click Desktop App (Recommended)
+
+Opens **OpenDive** in its own chromeless native app window (uses `pywebview` if installed, or Chromium/Chrome/Edge `--app` mode, or your default browser) and automatically manages setup and shutdown:
+
+- **macOS / Linux:**
+  ```bash
+  ./scripts/run.sh
+  ```
+- **Windows:**
+  Double-click `scripts\run.bat` (or run it in Command Prompt).
+
+### Build a Standalone Executable (No Python Needed)
 
 ```bash
-cd opendive
+pip install -r requirements.txt pyinstaller
+python packaging/build_desktop.py
+```
+
+Outputs `dist/OpenDive` (Linux), `dist/OpenDive.app` (macOS), or `dist/OpenDive.exe` (Windows). Tagging `v*` on GitHub automatically triggers cross-platform release builds via GitHub Actions.
+
+### 1. Run Manually (Sandbox Demo Mode — \$0, No API Key Required)
+
+```bash
 pip install -r requirements.txt
 python3 -m opendive
 ```
@@ -37,6 +56,8 @@ Open **http://127.0.0.1:8765** and try clicking a chip or speaking:
 - `"Circle the Save button"` — draws an animated circle + directional arrow
 - `"Clean up old drafts"` — triggers the **Safety Approval** pause card before deleting
 - `"Change annotation color to emerald"` — restyles screen overlays live
+
+> **Privacy:** Non-secret preferences (provider, FPS, cursor speed, overlay colors, custom instructions) persist locally in `~/.opendive/settings.json`. API keys, screenshots, video frames, and audio are **never** written to disk.
 
 ### 2. Full Free Local Setup (Ollama + Real OS Control)
 

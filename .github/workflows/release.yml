@@ -1,0 +1,52 @@
+name: Build Desktop Releases
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x64
+            artifact: dist/OpenDive
+          - os: windows-latest
+            platform: windows-x64
+            artifact: dist/OpenDive.exe
+          - os: macos-latest
+            platform: macos-arm64
+            artifact: dist/OpenDive-macos-arm64.zip
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build standalone desktop app
+        run: python packaging/build_desktop.py
+
+      - name: Package macOS app bundle
+        if: matrix.os == 'macos-latest'
+        run: ditto -c -k --sequesterRsrc --keepParent dist/OpenDive.app dist/OpenDive-macos-arm64.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenDive-${{ matrix.platform }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error

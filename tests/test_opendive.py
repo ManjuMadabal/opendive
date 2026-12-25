@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+import tempfile
 import threading
 import time
 import unittest
 import urllib.request
+from pathlib import Path
 
 import uvicorn
 import websocket
@@ -17,10 +19,13 @@ from opendive.agent import OpenDiveAgent
 from opendive.capture import VirtualDesktopSandbox
 from opendive.config import OpenDiveConfig
 from opendive.controller import bezier_path
+from opendive.desktop_app import pick_free_port
+from opendive.hotkeys import _to_pynput_hotkey
 from opendive.models import AgentAction, AnnotationSpec
 from opendive.providers import parse_provider_response
 from opendive.safety import SafetyGuard
 from opendive.server import create_app
+from opendive.storage import load_saved_settings, save_settings
 
 
 class TestSafetyAndParsing(unittest.TestCase):
@@ -155,7 +160,7 @@ class TestServerAPI(unittest.TestCase):
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
 
-        app = create_app(OpenDiveConfig(provider="demo", capture_mode="sandbox"))
+        app = create_app(OpenDiveConfig(provider="demo", capture_mode="sandbox"), persist_settings=False)
         server = uvicorn.Server(
             uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
         )
@@ -178,6 +183,12 @@ class TestServerAPI(unittest.TestCase):
             with urllib.request.urlopen(f"{base}/", timeout=2.0) as resp:
                 self.assertEqual(resp.status, 200)
                 self.assertIn("OpenDive", resp.read().decode())
+
+            req_test = urllib.request.Request(f"{base}/api/providers/test", method="POST")
+            with urllib.request.urlopen(req_test, timeout=2.0) as resp:
+                test_data = json.loads(resp.read().decode())
+                self.assertTrue(test_data["ok"])
+                self.assertEqual(test_data["provider"], "demo")
 
             req = urllib.request.Request(
                 f"{base}/api/config",
@@ -219,6 +230,34 @@ class TestServerAPI(unittest.TestCase):
         finally:
             server.should_exit = True
             thread.join(timeout=3.0)
+
+
+class TestDesktopAndStorage(unittest.TestCase):
+    def test_settings_persistence_excludes_api_key(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            cfg = OpenDiveConfig(
+                provider="ollama",
+                model="qwen2.5vl:7b",
+                mouse_speed=1.75,
+                api_key="sk-must-never-be-saved",
+                custom_instructions="Keep captions concise",
+            )
+            save_settings(cfg, path=path)
+            raw = path.read_text(encoding="utf-8")
+            self.assertNotIn("sk-must-never-be-saved", raw)
+            loaded = load_saved_settings(path=path)
+            self.assertEqual(loaded["mouse_speed"], 1.75)
+            self.assertEqual(loaded["custom_instructions"], "Keep captions concise")
+            self.assertNotIn("api_key", loaded)
+
+    def test_hotkey_conversion(self) -> None:
+        self.assertEqual(_to_pynput_hotkey("Ctrl+Shift+Space"), "<ctrl>+<shift>+<space>")
+        self.assertEqual(_to_pynput_hotkey("Cmd+Alt+K"), "<cmd>+<alt>+k")
+
+    def test_pick_free_port(self) -> None:
+        port = pick_free_port("127.0.0.1", preferred=0)
+        self.assertGreater(port, 0)
 
 
 if __name__ == "__main__":

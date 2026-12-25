@@ -30,12 +30,19 @@ voice = [
 http = [
     "httpx>=0.27",
 ]
+native = [
+    "pywebview>=5.0",
+]
+build = [
+    "pyinstaller>=6.0",
+]
 all = [
-    "opendive[desktop,voice,http]",
+    "opendive[desktop,voice,http,native]",
 ]
 
 [project.scripts]
 opendive = "opendive.__main__:main"
+opendive-desktop = "opendive.desktop_app:main"
 
 [tool.setuptools.packages.find]
 include = ["opendive*"]
