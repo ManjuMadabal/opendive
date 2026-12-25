@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenDive — Open-Source Real-Time Computer Use</title>
+  <meta name="description" content="OpenDive is a free, open-source real-time voice, vision, screen-annotation, and computer-use desktop assistant inspired by Skydive." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='8' fill='%23132234'/%3E%3Cpath d='M5 17.5C8.5 11.5 19.5 11.5 23 17.5' stroke='%2338bdf8' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='10.5' r='2.8' fill='%23f8fafc'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="studio-shell">
+    <!-- Top Status Bar -->
+    <header class="topbar" role="banner">
+      <div class="topbar-left">
+        <div class="brand" aria-label="OpenDive">
+          <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <rect width="28" height="28" rx="8" fill="#132234" />
+            <path d="M5 17.5C8.5 11.5 19.5 11.5 23 17.5" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+            <circle cx="14" cy="10.5" r="2.8" fill="#f8fafc" />
+            <path d="M9.5 21H18.5" stroke="#7dd3fc" stroke-width="1.6" stroke-linecap="round" opacity="0.65" />
+          </svg>
+          <span class="brand-name">OpenDive</span>
+        </div>
+
+        <div id="status-badge" class="status-badge state-idle" role="status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="status-text">Ready</span>
+        </div>
+
+        <div class="metrics-strip" aria-label="Session telemetry">
+          <span class="metric"><strong id="metric-fps">0.0</strong> fps</span>
+          <span class="metric-sep">·</span>
+          <span class="metric"><strong id="metric-latency">0</strong> ms</span>
+          <span class="metric-sep">·</span>
+          <span class="metric metric-provider" id="metric-provider">Demo</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="mode-switch" role="group" aria-label="Capture source">
+          <button id="mode-sandbox-btn" class="mode-btn active" type="button" data-mode="sandbox">Sandbox</button>
+          <button id="mode-os-btn" class="mode-btn" type="button" data-mode="os">OS Screen</button>
+        </div>
+
+        <button id="btn-clear-ann" class="icon-btn" type="button" title="Clear screen annotations">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M4 16l4.5-1.2L16.5 6.8a1.5 1.5 0 000-2.1l-1.2-1.2a1.5 1.5 0 00-2.1 0L5.2 11.5 4 16z" stroke-linejoin="round" />
+            <path d="M11 5.5l3.5 3.5" />
+          </svg>
+          <span>Clear</span>
+        </button>
+
+        <button id="btn-reset-sandbox" class="icon-btn" type="button" title="Reset sandbox desktop">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M3.5 10a6.5 6.5 0 111.9 4.6" stroke-linecap="round" />
+            <path d="M3.5 5.5v4.5h4.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Reset</span>
+        </button>
+
+        <button id="btn-toggle-activity" class="icon-btn" type="button" aria-controls="drawer" aria-expanded="false">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M3 10h3l2-5 4 10 2-5h3" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Activity</span>
+        </button>
+
+        <button id="btn-toggle-settings" class="icon-btn primary-subtle" type="button" aria-controls="drawer" aria-expanded="false">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <circle cx="10" cy="10" r="2.6" />
+            <path d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1" stroke-linecap="round" />
+          </svg>
+          <span>Settings</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Full-Bleed Live Screen Viewport -->
+    <main class="stage-wrap">
+      <h1 class="sr-only">OpenDive Live Computer-Use Studio</h1>
+
+      <div id="screen-stage" class="screen-stage" aria-label="Live computer screen preview">
+        <img id="screen-img" class="screen-img" alt="Live screen stream" draggable="false" />
+
+        <!-- Live SVG Annotation Overlay -->
+        <svg id="annotation-layer" class="annotation-layer" viewBox="0 0 1280 720" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <marker id="ann-arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <g id="annotation-group"></g>
+        </svg>
+
+        <!-- Smooth AI Cursor -->
+        <div id="ai-cursor" class="ai-cursor hidden" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M4 3l14 7.2-6.2 1.8L9.6 18.2 4 3z" fill="#38bdf8" stroke="#0c1220" stroke-width="1.6" stroke-linejoin="round" />
+          </svg>
+          <span class="ai-cursor-ripple"></span>
+        </div>
+
+        <!-- Subtle Live Caption Overlay (Skydive-style customizable speech/text card) -->
+        <div id="caption-bar" class="caption-bar hidden" role="status" aria-live="polite">
+          <span class="caption-indicator"></span>
+          <span id="caption-text"></span>
+          <button id="caption-close" class="caption-close" type="button" aria-label="Dismiss caption">&times;</button>
+        </div>
+
+        <!-- Safety Confirmation Pause Card -->
+        <div id="approval-card" class="approval-card hidden" role="alertdialog" aria-labelledby="approval-title" aria-describedby="approval-desc">
+          <div class="approval-head">
+            <svg class="approval-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <path d="M10 3.2l7.4 13H2.6L10 3.2z" stroke-linejoin="round" />
+              <path d="M10 8v3.6M10 14h.01" stroke-linecap="round" />
+            </svg>
+            <div>
+              <h2 id="approval-title">Review before acting</h2>
+              <p id="approval-risk" class="approval-risk">High risk</p>
+            </div>
+          </div>
+          <p id="approval-desc" class="approval-desc"></p>
+          <div class="approval-actions">
+            <button id="btn-approve-no" class="btn-secondary" type="button">Cancel Action</button>
+            <button id="btn-approve-yes" class="btn-approve" type="button">Approve &amp; Run</button>
+          </div>
+        </div>
+
+        <!-- Empty/connecting placeholder -->
+        <div id="stream-overlay-msg" class="stream-overlay-msg">
+          <div class="spinner"></div>
+          <span>Connecting to live screen stream…</span>
+        </div>
+      </div>
+
+      <!-- Slide-Over Drawer (Activity Log & Settings) -->
+      <aside id="drawer" class="drawer hidden" aria-label="OpenDive Inspector">
+        <div class="drawer-header">
+          <div class="drawer-tabs" role="tablist">
+            <button id="tab-activity" class="drawer-tab active" type="button" role="tab" aria-selected="true">Activity</button>
+            <button id="tab-settings" class="drawer-tab" type="button" role="tab" aria-selected="false">Settings</button>
+          </div>
+          <button id="drawer-close" class="drawer-close" type="button" aria-label="Close panel">&times;</button>
+        </div>
+
+        <!-- Activity Pane -->
+        <section id="pane-activity" class="drawer-pane" role="tabpanel">
+          <div class="pane-toolbar">
+            <span class="pane-note">Zero-retention session log (text only)</span>
+            <button id="btn-clear-log" class="text-btn" type="button">Clear</button>
+          </div>
+          <ul id="timeline-list" class="timeline-list"></ul>
+        </section>
+
+        <!-- Settings Pane -->
+        <section id="pane-settings" class="drawer-pane hidden" role="tabpanel">
+          <form id="settings-form" class="settings-form">
+            <div class="field-group">
+              <label for="cfg-provider">Vision Provider</label>
+              <select id="cfg-provider" name="provider">
+                <option value="demo">Demo Sandbox (Free · Built-in)</option>
+                <option value="ollama">Ollama (100% Free · Local)</option>
+                <option value="openai_compat">OpenAI-Compatible / OpenRouter / LM Studio</option>
+                <option value="gemini">Google Gemini API</option>
+                <option value="anthropic">Anthropic Claude API</option>
+              </select>
+              <div id="ollama-row" class="ollama-row hidden">
+                <button id="btn-detect-ollama" class="btn-ghost" type="button">Detect local Ollama models</button>
+                <span id="ollama-status" class="helper-text"></span>
+              </div>
+            </div>
+
+            <div class="field-group" id="group-model">
+              <label for="cfg-model">Model</label>
+              <input id="cfg-model" type="text" placeholder="e.g. qwen2.5vl:7b or gemini-2.5-flash" />
+              <datalist id="ollama-models-list"></datalist>
+            </div>
+
+            <div class="field-group" id="group-base-url">
+              <label for="cfg-base-url">Base URL</label>
+              <input id="cfg-base-url" type="url" placeholder="http://localhost:11434" />
+            </div>
+
+            <div class="field-group" id="group-api-key">
+              <label for="cfg-api-key">API Key <span id="api-key-badge" class="helper-text"></span></label>
+              <input id="cfg-api-key" type="password" autocomplete="off" placeholder="Stored in memory only (never logged)" />
+            </div>
+
+            <hr class="divider" />
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="cfg-mouse-speed">Cursor speed</label>
+                <span id="val-mouse-speed" class="mono">1.0×</span>
+              </div>
+              <input id="cfg-mouse-speed" type="range" min="0.25" max="3.0" step="0.25" value="1.0" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="cfg-fps">Live stream FPS</label>
+                <span id="val-fps" class="mono">6 fps</span>
+              </div>
+              <input id="cfg-fps" type="range" min="1" max="15" step="1" value="6" />
+            </div>
+
+            <hr class="divider" />
+
+            <div class="field-group">
+              <span class="field-label">Overlay accent color</span>
+              <div class="swatches" id="color-swatches">
+                <button type="button" class="swatch active" data-color="#38bdf8" style="background:#38bdf8" aria-label="Sky"></button>
+                <button type="button" class="swatch" data-color="#34d399" style="background:#34d399" aria-label="Emerald"></button>
+                <button type="button" class="swatch" data-color="#f59e0b" style="background:#f59e0b" aria-label="Amber"></button>
+                <button type="button" class="swatch" data-color="#fb7185" style="background:#fb7185" aria-label="Rose"></button>
+                <button type="button" class="swatch" data-color="#f8fafc" style="background:#f8fafc" aria-label="White"></button>
+              </div>
+            </div>
+
+            <div class="toggle-list">
+              <label class="toggle-item">
+                <span><strong>Dry-run mode</strong><small>Annotate screen without clicking or typing</small></span>
+                <input id="cfg-dry-run" type="checkbox" />
+              </label>
+              <label class="toggle-item">
+                <span><strong>Confirm risky actions</strong><small>Pause before deleting, sending, or payments</small></span>
+                <input id="cfg-confirm" type="checkbox" checked />
+              </label>
+              <label class="toggle-item">
+                <span><strong>User always wins</strong><small>Pause immediately if you click or type</small></span>
+                <input id="cfg-takeover" type="checkbox" checked />
+              </label>
+              <label class="toggle-item">
+                <span><strong>Zero-retention privacy</strong><small>Never write screenshots or audio to disk</small></span>
+                <input id="cfg-privacy" type="checkbox" checked />
+              </label>
+              <label class="toggle-item">
+                <span><strong>Speak responses (TTS)</strong><small>Read assistant updates aloud</small></span>
+                <input id="cfg-tts" type="checkbox" />
+              </label>
+              <label class="toggle-item">
+                <span><strong>Screen annotations</strong><small>Show circles, arrows, and callout labels</small></span>
+                <input id="cfg-annotations" type="checkbox" checked />
+              </label>
+            </div>
+
+            <div class="field-group">
+              <label for="cfg-instructions">Custom instructions</label>
+              <textarea id="cfg-instructions" rows="3" placeholder="e.g. Always explain shortcuts as you go. Never touch Downloads."></textarea>
+            </div>
+
+            <div class="settings-footer">
+              <button id="btn-save-settings" class="btn-primary" type="submit">Save Settings</button>
+              <span id="settings-saved-msg" class="helper-text"></span>
+            </div>
+          </form>
+        </section>
+      </aside>
+    </main>
+
+    <!-- Floating Bottom Command Dock -->
+    <footer class="dock-wrap">
+      <div class="quick-prompts" aria-label="Example prompts">
+        <button class="chip" type="button" data-prompt="Format spreadsheet totals">Format spreadsheet</button>
+        <button class="chip" type="button" data-prompt="Teach me layer masks">Teach layer masks</button>
+        <button class="chip" type="button" data-prompt="Circle the Save button">Circle Save button</button>
+        <button class="chip" type="button" data-prompt="Clean up old drafts">Safety pause demo</button>
+        <button class="chip" type="button" data-prompt="Write and send launch update">Draft &amp; send note</button>
+      </div>
+
+      <form id="command-form" class="command-dock">
+        <button id="btn-mic" class="mic-btn" type="button" title="Toggle live voice input" aria-pressed="false" aria-label="Toggle microphone">
+          <svg id="mic-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <rect x="7" y="2.8" width="6" height="9.4" rx="3" />
+            <path d="M4.2 9.5a5.8 5.8 0 0011.6 0M10 15.3v2.4M7.2 17.7h5.6" stroke-linecap="round" />
+          </svg>
+          <span class="mic-bars" aria-hidden="true">
+            <i></i><i></i><i></i>
+          </span>
+        </button>
+
+        <input
+          id="command-input"
+          class="command-input"
+          type="text"
+          autocomplete="off"
+          placeholder="Ask OpenDive by voice or text — or steer mid-task…"
+          aria-label="Instruction or mid-task steering"
+        />
+
+        <button id="btn-send" class="send-btn" type="submit" aria-label="Send instruction">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+            <path d="M4 10h12M11.5 5.5L16 10l-4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+
+        <button id="btn-stop" class="stop-btn" type="button" title="Emergency stop (press Esc twice)" aria-label="Stop">
+          <span class="stop-square"></span>
+          <span class="stop-label">Stop</span>
+        </button>
+      </form>
+      <div class="dock-hint">Press <kbd>Esc</kbd> <kbd>Esc</kbd> anytime to stop · Click anywhere on screen to take over</div>
+    </footer>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

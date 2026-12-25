@@ -1,0 +1,15 @@
+# Core dependencies (required for Web Studio + Sandbox + API providers)
+fastapi>=0.115
+uvicorn>=0.30
+pydantic>=2.7
+pillow>=10.0
+python-multipart>=0.0.9
+
+# Optional: real cross-platform desktop capture & input control
+# pip install mss pynput pyautogui
+
+# Optional: local offline speech-to-text & text-to-speech
+# pip install faster-whisper pyttsx3
+
+# Optional: enhanced async HTTP client (urllib fallback is built in)
+# pip install httpx
